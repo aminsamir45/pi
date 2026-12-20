@@ -24,6 +24,7 @@ import { retryProviderRequest } from "../utils/provider-retry.ts";
 import { getDeclaredTools, resolveTranscript } from "../utils/transcript.ts";
 import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
 import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.ts";
+import { appendOpenAIFailure } from "./openai-failure.ts";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
 import { prepareResponsesPrompt, processResponsesStream } from "./openai-responses-shared.ts";
 import { buildBaseOptions, resolveSamplingParams } from "./simple-options.ts";
@@ -178,6 +179,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 			timestamp: Date.now(),
 		};
 
+		let responseStatus: number | undefined;
 		try {
 			// Create OpenAI client
 			const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
@@ -222,6 +224,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 					onErrorResponse: (errorResponse) => options?.onResponse?.(errorResponse, model),
 				},
 			);
+			responseStatus = response.status;
 			await options?.onResponse?.({ status: response.status, headers: headersToRecord(response.headers) }, model);
 			stream.push({ type: "start", partial: output });
 
@@ -247,8 +250,10 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 			stream.end();
 		} catch (error) {
 			output.stopReason = options?.signal?.aborted ? "aborted" : "error";
+			const normalized = normalizeProviderError(error);
+			appendOpenAIFailure(output, error, normalized.status ?? responseStatus);
 			const errorMessage = formatProviderError(
-				normalizeProviderError(error),
+				normalized,
 				`${model.provider === "openai" ? "OpenAI" : model.provider} API error`,
 			);
 			// Sign in with ChatGPT shares the subscription's usage limit with other apps.

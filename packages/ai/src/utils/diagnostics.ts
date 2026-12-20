@@ -14,6 +14,20 @@ export interface AssistantMessageDiagnostic {
 	details?: JsonObject;
 }
 
+/** Facts from the terminal provider response. A successful HTTP status can carry a stream failure. */
+export type ProviderFailureDetails = {
+	status?: number;
+	errorCode?: string | number;
+	/** Explicit provider hint, omitted when the provider gave no retry advice. */
+	retryable?: boolean;
+};
+
+export function getProviderFailure(message: {
+	diagnostics?: AssistantMessageDiagnostic[];
+}): ProviderFailureDetails | undefined {
+	return message.diagnostics?.findLast((entry) => entry.type === "provider_response_failure")?.details;
+}
+
 export function formatThrownValue(value: unknown): string {
 	if (value instanceof Error) return value.message || value.name;
 	if (typeof value === "string") return value;

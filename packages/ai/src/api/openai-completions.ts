@@ -83,6 +83,7 @@ import {
 	type OpenAIReasoningDetail,
 	parseOpenAIReasoningDetail,
 } from "./openai-completions-reasoning.ts";
+import { appendOpenAIFailure } from "./openai-failure.ts";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
 import {
 	buildBaseOptions,
@@ -257,6 +258,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 			}
 		};
 
+		let responseStatus: number | undefined;
 		try {
 			const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
 			const compat = getCompat(model);
@@ -302,6 +304,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 					onErrorResponse: (errorResponse) => options?.onResponse?.(errorResponse, model),
 				},
 			);
+			responseStatus = response.status;
 			await options?.onResponse?.({ status: response.status, headers: headersToRecord(response.headers) }, model);
 			stream.push({ type: "start", partial: output });
 
@@ -632,7 +635,9 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 				}
 			}
 			output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-			output.errorMessage = formatProviderError(normalizeProviderError(error));
+			const normalized = normalizeProviderError(error);
+			appendOpenAIFailure(output, error, normalized.status ?? responseStatus);
+			output.errorMessage = formatProviderError(normalized);
 			// Some providers via OpenRouter give additional information in this field.
 			// normalizeProviderError already stringifies the parsed body (error.error)
 			// into errorMessage, so only append the raw metadata when it is not already
